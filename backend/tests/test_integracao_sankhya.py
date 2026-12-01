@@ -154,6 +154,35 @@ def test_payload_aceita_campos_nativos_e_ceps_planos():
     assert payload.origem.cep == "01001000"
 
 
+@pytest.mark.parametrize("campo", [
+    "CnpjDestinatario", "CpfCnpjDestinatario", "CNPJ_DESTINATARIO",
+    "CPF_CNPJ_DESTINATARIO", "documento_destinatario",
+])
+def test_endpoint_repassa_cnpj_destinatario_e_registra_recebimento(monkeypatch, campo):
+    client, calls, db = _http_client(monkeypatch, [])
+    response = client.post(
+        "/api/v1/integrations/sankhya/cotacao",
+        headers={"X-API-Key": "integration-secret"},
+        json={**PAYLOAD_SANKHYA, campo: "01.946.584/0001-55"},
+    )
+    assert response.status_code == 200
+    assert calls[0][0].documento_destinatario == "01946584000155"
+    assert calls[0][0].documento_remetente == "04917818000477"
+    assert db.audit_rows[0].dados_novos["documento_destinatario_informado"] is True
+    assert "01946584000155" not in str(db.audit_rows[0].dados_novos)
+
+
+def test_endpoint_rejeita_cnpj_destinatario_invalido_antes_de_cotar(monkeypatch):
+    client, calls, _db = _http_client(monkeypatch, [])
+    response = client.post(
+        "/api/v1/integrations/sankhya/cotacao",
+        headers={"X-API-Key": "integration-secret"},
+        json={**PAYLOAD_SANKHYA, "CnpjDestinatario": "01.946.584/0001-00"},
+    )
+    assert response.status_code == 422
+    assert calls == []
+
+
 def test_provider_serializa_disponivel_e_indisponivel_sem_quebrar_parser():
     provider = SankhyaQuoteProvider()
     disponivel = ResultadoTransportadora(
@@ -411,3 +440,91 @@ def test_cnpj_remetente_vem_da_empresa_identificada_por_codemp(monkeypatch):
                            headers={"X-API-Key": "integration-secret"})
     assert response.status_code == 200
     assert calls[0][0].documento_remetente == "04917818000477"
+
+
+@pytest.mark.parametrize("com_documento", [True, False])
+def test_cotacao_34583_percorre_endpoint_motor_e_adapter_braspress(monkeypatch, com_documento):
+    from app.models.models import Transportadora, TransportadoraConfiguracaoApi
+    from app.services.cotacao_service import executar_cotacao
+    from app.services.credenciais import criptografar
+
+    carrier = Transportadora(
+        id="braspress-teste-34583", nome="Braspress", codigo="BRASPRESS",
+        cnpj_cpf="60701190000104", metodo_calculo="api",
+        status_integracao="ativo", ativa=True,
+    )
+    config = TransportadoraConfiguracaoApi(
+        transportadora_id=carrier.id, ativa=True,
+        usuario_integracao="teste", credencial_criptografada=criptografar("teste"),
+        documento_devedor="04917818000124", base_url="https://braspress.example.test",
+        endpoint_cotacao="/v1/cotacao/calcular/json", tipo_transporte="R",
+    )
+
+    class Db(_FakeDb):
+        async def scalar(self, _statement):
+            return SimpleNamespace(id="empresa-1", cnpj="04917818000124")
+
+        async def execute(self, statement):
+            entity = statement.column_descriptions[0]["entity"]
+            if entity is Transportadora:
+                return _Result([carrier])
+            if entity is TransportadoraConfiguracaoApi:
+                return _Result([config])
+            return _Result([])
+
+    enviados = []
+
+    class CarrierHttp:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+
+        async def post(self, url, **kwargs):
+            enviados.append(kwargs["json"])
+            # Valor controlado para verificar o parser, sem cotar externamente.
+            return httpx.Response(
+                200, json={"totalFrete": 199.9, "prazo": 4},
+                request=httpx.Request("POST", url),
+            )
+
+    client, _calls, db = _http_client(monkeypatch, [], Db())
+    monkeypatch.setattr(sankhya_endpoint, "executar_cotacao", executar_cotacao)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: CarrierHttp())
+    monkeypatch.setattr("app.integrations.transportadoras.braspress.validate_external_url", lambda url: url)
+    payload = {
+        "NUNOTA": "TESTE-34583", "CODEMP": 1,
+        "CepOrigem": "07042180", "CepDestino": "15086000", "VlrNota": 3726,
+        "Volumes": [
+            {"Quantidade": 1, "Peso": 25, "Altura": 43, "Comprimento": 34, "Largura": 57},
+            {"Quantidade": 1, "Peso": 22, "Altura": 43, "Comprimento": 34, "Largura": 57},
+        ],
+    }
+    if com_documento:
+        payload["CnpjDestinatario"] = "59.357.962/0001-45"
+    response = client.post(
+        "/api/v1/integrations/sankhya/cotacao", json=payload,
+        headers={"X-API-Key": "integration-secret"},
+    )
+    assert response.status_code == 200
+    assert db.audit_rows[0].dados_novos["documento_destinatario_informado"] is com_documento
+    linhas = response.json()["ShippingSevicesArray"]
+    if not com_documento:
+        assert enviados == []
+        assert linhas == []
+        return
+    assert len(enviados) == 1
+    assert enviados[0]["cnpjDestinatario"] == "59357962000145"
+    assert enviados[0]["cnpjRemetente"] == "04917818000124"
+    assert enviados[0]["cepOrigem"] == "07042180"
+    assert enviados[0]["cepDestino"] == "15086000"
+    assert enviados[0]["peso"] == 47
+    assert enviados[0]["vlrMercadoria"] == 3726
+    assert enviados[0]["volumes"] == 2
+    assert enviados[0]["cubagem"] == [
+        {"comprimento": 0.34, "largura": 0.57, "altura": 0.43, "volumes": 1},
+        {"comprimento": 0.34, "largura": 0.57, "altura": 0.43, "volumes": 1},
+    ]
+    assert len(linhas) == 1
+    assert linhas[0]["Carrier"] == "Braspress"
+    assert linhas[0]["ShippingPrice"] == "199.90"
+    assert linhas[0]["DeliveryTime"] == "4"
+    assert linhas[0]["Error"] is False

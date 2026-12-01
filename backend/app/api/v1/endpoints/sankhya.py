@@ -111,6 +111,7 @@ async def _cotar(payload: CotacaoSankhyaIn, request: Request, db: AsyncSession) 
     db.add(AuditLog(
         user_id=None, acao="cotar", recurso="integracao_sankhya", recurso_id=payload.numero_pedido,
         dados_novos={"empresa": payload.empresa_sankhya_id, "transportadoras": carriers,
+                     "documento_destinatario_informado": bool(payload.documento_destinatario),
                      "total": len(linhas), "sucessos": sucessos, "request_id": request_id},
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent", "")[:500] or None,

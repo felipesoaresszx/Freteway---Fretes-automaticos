@@ -46,6 +46,7 @@ real não deve ser gravada no código-fonte ou em arquivos versionados.
   "CODEMP": 1,
   "CepOrigem": "01001-000",
   "CepDestino": "30110-000",
+  "CnpjDestinatario": "01.946.584/0001-55",
   "VlrNota": 6781.00,
   "Volumes": [
     {
@@ -69,6 +70,21 @@ real não deve ser gravada no código-fonte ou em arquivos versionados.
 | `CepDestino` | texto | Sim | CEP de destino, com ou sem pontuação. |
 | `VlrNota` | número positivo | Sim | Valor total da mercadoria. |
 | `Volumes` | array | Sim | Um ou mais grupos de volumes da carga. |
+| `CnpjDestinatario` | texto | Condicional | CPF/CNPJ real do destinatário da nota. Obrigatório para cotar com Braspress; recomendado em todas as chamadas. |
+
+O emissor da chamada no Sankhya deve preencher `CnpjDestinatario` com o documento
+do destinatário da nota identificada por `NUNOTA`, preservando zeros à esquerda.
+Não usar o CNPJ da empresa remetente nem o da transportadora nesse campo.
+Também são aceitos `CpfCnpjDestinatario`, `CNPJ_DESTINATARIO`,
+`CPF_CNPJ_DESTINATARIO` e `documento_destinatario`. O FreteWay remove a pontuação,
+valida o CPF/CNPJ e repassa o documento às integrações que o utilizam (Braspress,
+Risso e SSW, conforme a configuração de cada uma). Risso e SSW aceitam CNPJ;
+o envio de CPF depende do contrato de cada transportadora.
+
+A simulação atual da Rodonaves não recebe documento do destinatário. Incluir
+esse campo na chamada do Sankhya não altera o endpoint usado pela Rodonaves.
+A auditoria registra `documento_destinatario_informado`, sem guardar o documento
+completo, para permitir conferir o recebimento nas próximas chamadas.
 
 ### Campos de cada volume
 
