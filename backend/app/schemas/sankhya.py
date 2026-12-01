@@ -92,6 +92,8 @@ class CotacaoSankhyaIn(BaseModel):
             "volumes": "itens", "Volumes": "itens",
             "CPF_CNPJ_DESTINATARIO": "documento_destinatario",
             "CNPJ_DESTINATARIO": "documento_destinatario",
+            "CnpjDestinatario": "documento_destinatario",
+            "CpfCnpjDestinatario": "documento_destinatario",
             "documento": "documento_destinatario",
         }
         for origem, destino in aliases.items():
