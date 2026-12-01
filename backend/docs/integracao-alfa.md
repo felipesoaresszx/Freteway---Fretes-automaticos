@@ -68,6 +68,15 @@ HTTP API Alfa
 
 ## Como Cadastrar
 
+### Cobertura de destino
+
+O provider valida o CEP de destino antes de consultar a API, permitindo apenas
+SP, PR, SC, RS, MG, GO, DF, ES, RJ, MS e MT, conforme a cobertura informada
+pela operação. Destinos fora dessas UFs geram `AlfaNoQuoteError`, mesmo que
+a API da Alfa pudesse retornar um preço. Não há consulta externa para essa validação.
+Essa restrição por UF não confirma atendimento de todos os municípios dentro dela;
+eventuais exclusões municipais precisam de uma relação adicional de cobertura.
+
 ### 1. Executar Migração
 
 ```bash
