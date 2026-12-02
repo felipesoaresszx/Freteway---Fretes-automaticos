@@ -543,6 +543,43 @@ class TestAlfaProvider:
     """Testes para o provider."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("destination", [
+        "01001-000", "20040-020", "29010-001", "30130-010", "70040-010",
+        "72800-000", "73010-000", "74000-000", "78000-000", "79000-000",
+        "80010-000", "88010-000", "90010-000",
+        "01000000", "19999999", "28999999", "29999999", "39999999",
+        "72799999", "72999999", "73699999", "76799999", "78899999",
+        "79999999", "87999999", "89999999", "99999999",
+    ])
+    async def test_quote_permite_destinos_nas_ufs_atendidas(self, destination):
+        request = basic_request().model_copy(update={"destination_zipcode": destination})
+        response = AlfaQuoteResponse.model_validate({
+            "cotacao": {"emissao": {
+                "diasEntrega": 6, "valoresCotacao": {"valorTotal": 113.11},
+            }},
+        })
+        with patch.object(AlfaClient, "quote", new_callable=AsyncMock) as mock_quote:
+            mock_quote.return_value = response
+            results = await AlfaProvider().quote(request, credentials())
+            assert results[0].price == Decimal("113.11")
+            mock_quote.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("destination", [
+        "40000-000", "49000-000", "50000-000", "57000-000", "58000-000",
+        "59000-000", "60000-000", "64000-000", "65000-000", "66000-000",
+        "68900-000", "69000-000", "69300-000", "69900-000", "76800-000",
+        "77000-000", "00000000", "00999999", "77999999", "78900000",
+        "78999999", "abcdefgh", "1234-567",
+    ])
+    async def test_quote_bloqueia_destino_fora_da_cobertura_sem_chamar_api(self, destination):
+        request = basic_request().model_copy(update={"destination_zipcode": destination})
+        with patch.object(AlfaClient, "quote", new_callable=AsyncMock) as mock_quote:
+            with pytest.raises(AlfaNoQuoteError, match="Destino fora da cobertura da Alfa"):
+                await AlfaProvider().quote(request, credentials())
+            mock_quote.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_provider_esta_registrado(self):
         """AlfaProvider deve estar registrado no registry."""
         assert "alfa" in registry.codes()

@@ -10,6 +10,7 @@ from time import perf_counter
 import httpx
 
 from app.integrations.alfa.client import AlfaClient
+from app.integrations.alfa.coverage import validate_destination_coverage
 from app.integrations.alfa.exceptions import (
     AlfaAuthenticationError, AlfaConnectionError, AlfaIntegrationError,
     AlfaNoQuoteError, AlfaResponseError, AlfaTimeoutError,
@@ -79,6 +80,8 @@ class AlfaProvider(CarrierAdapter):
         started = perf_counter()
         
         try:
+            validate_destination_coverage(request.destination_zipcode)
+
             # Validar credenciais
             validated = AlfaCredentials.model_validate(credentials)
             creds_dict = validated.model_dump(mode="json")
